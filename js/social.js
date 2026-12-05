@@ -85,7 +85,7 @@
   Social.uid = () => hex(crypto.getRandomValues(new Uint8Array(8)));
   Social.EMOJI = ["🍕", "🍝", "🍦", "☕", "🍋", "🛵", "⛵", "🏛️", "🎭", "⚽", "🌋", "🐟", "🦉", "🐺", "🌻", "🎨"];
   Social.COLORS = ["#ce2b37", "#009246", "#1f618d", "#f4c542", "#8e44ad", "#e67e22", "#16a085", "#34495e"];
-  Social.me = () => VG.S.profile;
+  Social.me = () => VG.S && VG.S.profile;
   Social.makeProfile = function (name, emoji, color) {
     VG.S.profile = { code: Social.newCode(), name: String(name).trim().slice(0, 20) || "Viaggiatore", emoji, color, created: VG.now() };
     VG.save(true);

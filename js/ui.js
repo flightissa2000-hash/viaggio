@@ -117,10 +117,14 @@
     }
     try {
       const b = await buffer(path);
-      const a = ac(), s = a.createBufferSource();
+      const a = ac();
+      // resume() can stay pending forever without a touch, so don't wait on it for long
+      if (a.state !== "running") await Promise.race([a.resume().catch(() => { }), new Promise((r) => setTimeout(r, 400))]);
+      if (a.state !== "running") return;
+      const s = a.createBufferSource();
       s.buffer = b; s.connect(a.destination); s.start();
       currentSrc = s;
-      return new Promise((res) => { s.onended = res; setTimeout(res, b.duration * 1000 + 300); });
+      return new Promise((res) => { s.onended = () => { s.disconnect(); res(); }; setTimeout(res, b.duration * 1000 + 300); });
     } catch (e) { console.warn(e); }
   }
   UI.play = play;
@@ -142,10 +146,17 @@
 
   // Sound effects are synthesised beeps (not voices).
   const SCALE = [0, 2, 4, 7, 9];
+  // Beeps are skipped unless the audio clock is really running, with a cap on live voices: if the clock stalls
+  // (iOS during a call or before the first touch, headless browsers), scheduled notes never end and would pile up.
+  let voices = 0;
   function note(semi, dur, type, vol, when) {
     if (!VG.S.set.sound) return;
     try {
-      const a = ac(), o = a.createOscillator(), g = a.createGain();
+      const a = ac();
+      if (a.state !== "running" || voices > 24) return;
+      const o = a.createOscillator(), g = a.createGain();
+      voices++;
+      o.onended = () => { voices--; o.disconnect(); g.disconnect(); };
       const t = a.currentTime + (when || 0);
       o.type = type || "triangle";
       o.frequency.value = 440 * Math.pow(2, semi / 12);

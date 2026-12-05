@@ -1,5 +1,5 @@
 /* Offline: the app and its data are cached on install; recordings are cached as they're first played. */
-const VERSION = "ebb9d49cbc";
+const VERSION = "9fc9dd0b2d";
 const SHELL = ["./", "index.html", "style.css", "manifest.webmanifest", "js/core.js", "js/ui.js", "js/social.js", "js/learn.js", "js/games.js", "js/duel.js", "js/app.js",
   "data/items.json", "data/units.json", "data/sents.json", "data/verbs.json", "icons/icon-180.png", "icons/icon-192.png"];
 self.addEventListener("install", (e) => {
