@@ -48,7 +48,9 @@
       VG.verbs[it.id] ? h("div", { class: "teach-meta" }, "io ", UI.it(VG.verbs[it.id].pres[0]), " · tu ", UI.it(VG.verbs[it.id].pres[1]), " · noi ", UI.it(VG.verbs[it.id].pres[3])) : null,
       ex ? h("div", { class: "teach-ex" }, sentLine(ex), credit(ex)) : null,
       !it.a ? h("div", { class: "teach-noaudio" }, "No native recording yet for this one.") : null),
-      h("button", { class: "btn wide", onclick: () => done({ ok: true, teach: true }) }, "Got it"));
+      h("div", { class: "row teach-nav" },
+        t.back ? h("button", { class: "btn ghost", onclick: t.back }, "‹ Back") : null,
+        h("button", { class: "btn grow", onclick: () => done({ ok: true, teach: true }) }, "Got it")));
     setTimeout(() => UI.say(it), 250);
   };
 
@@ -124,18 +126,17 @@
     if (SP.available() && !opt.noMic) {
       const mic = h("button", { class: "mic", "aria-label": "Say it" }, "🎤");
       mic.onclick = () => {
-        mic.classList.add("on");
+        if (finished) return;
+        input.blur();
         SP.listen((ev) => {
-          mic.classList.remove("on");
+          if (ev.type === "cancel" || finished) return;
           if (ev.type === "result") {
             VG.quest("speak", 1);
             const heard = ev.alts[0] || "";
             const ok = targets.some((tg) => SP.matches(ev.alts, tg));
             input.value = heard;
             finish(ok ? { ok: true, how: "exact", want: targets[0] } : { ok: false, how: "wrong", want: targets[0] }, true);
-          } else if (ev.code === "not-allowed" || ev.code === "service-not-allowed") {
-            UI.toast("Microphone not allowed. You can still type.");
-          } else UI.toast("Didn't catch that. Try again or type.");
+          } else UI.toast(SP.errorText(ev));
         });
       };
       row.append(mic);
@@ -175,16 +176,18 @@
     const status = h("div", { class: "say-status" });
     const mic = h("button", { class: "mic big" }, "🎤");
     let tries = 0;
+    let over = false;
     mic.onclick = () => {
-      mic.classList.add("on");
-      status.textContent = "Listening…";
+      if (over) return;
+      status.textContent = "";
       SP.listen((ev) => {
-        mic.classList.remove("on");
-        if (ev.type !== "result") { status.textContent = ev.code === "not-allowed" ? "Microphone not allowed." : "Didn't catch that. Tap and try again."; return; }
+        if (ev.type === "cancel") return;
+        if (ev.type !== "result") { status.textContent = SP.errorText(ev); return; }
         tries++;
         VG.quest("speak", 1);
         const ok = SP.matches(ev.alts, target);
         status.textContent = "Heard: " + ev.alts[0];
+        if (ok || tries >= 3) over = true;
         if (ok || tries >= 3) feedback(root, ok, ok ? "" : `Keep practising: <span lang="it">${UI.esc(it.it)}</span>`, () => done({ ok, ms: 3000, noSrs: true }), { title: ok ? "Perfetto!" : "Close enough for now" });
       });
     };
@@ -249,7 +252,10 @@
       const bar = h("div", { class: "progress" }, prog);
       const body = h("div", { class: "ex-body" });
       root.append(h("div", { class: "ex-top" }, h("button", { class: "iconbtn", "aria-label": "Quit", onclick: () => { UI.confirm("Leave this session? Answers so far are saved.", () => { quitting = true; finish(true); }); } }, "✕"), bar, run.hud), body);
-      const next = () => {
+      // cards (new words, grammar) shown since the last question: "Back" steps through these
+      let seen = [];
+      const goBack = (t) => () => { UI.stopAudio(); queue.unshift(seen.pop(), t); next(true); };
+      const next = (fromBack) => {
         if (quitting) return;
         prog.style.transform = `scaleX(${total ? doneN / total : 1})`;
         const t = queue.shift();
@@ -257,10 +263,15 @@
         if (!t) return finish(false);
         body.textContent = "";
         body.className = "ex-body ex-" + t.kind;
-        if (t.kind === "grammar") return grammarCard(body, t.unit, next);
+        window.scrollTo(0, 0);
+        const isCard = t.kind === "teach" || t.kind === "grammar";
+        if (!isCard) seen = [];
+        const back = isCard && seen.length ? goBack(t) : null;
+        const forward = () => { seen.push(t); next(); };
+        if (t.kind === "grammar") return grammarCard(body, t.unit, forward, back);
         if (t.kind === "dialogue") return dialogue(body, t.unit, run, () => { doneN++; next(); });
-        EX[t.kind](body, t, (r) => {
-          if (r.teach) { if (opts.onTeach) opts.onTeach(t.it); return next(); }
+        EX[t.kind](body, isCard ? { ...t, back } : t, (r) => {
+          if (r.teach) { if (opts.onTeach && !t.taught) opts.onTeach(t.it); t.taught = true; return forward(); }
           const key = r.noSrs || opts.noSrs ? null : t.key || null;
           run.answer(key, r.ok, r.ms || 4000, { weak: r.weak, hinted: r.hinted, noSrs: !key });
           if (opts.onAnswer) opts.onAnswer(t, r);
@@ -296,9 +307,9 @@
   const stat = (v, label) => h("div", { class: "stat" }, h("b", null, v), h("span", null, label));
   L.stat = stat;
 
-  function grammarCard(body, u, next) {
+  function grammarCard(body, u, next, back) {
     body.append(h("div", { class: "card grammar" }, h("div", { class: "teach-tag" }, "Grammar"), h("h3", null, u.grammar.title), h("div", { class: "g-body", html: u.grammar.html })),
-      h("button", { class: "btn wide", onclick: next }, "Andiamo!"));
+      h("div", { class: "row teach-nav" }, back ? h("button", { class: "btn ghost", onclick: back }, "‹ Back") : null, h("button", { class: "btn grow", onclick: next }, "Andiamo!")));
   }
   L.grammarCard = grammarCard;
 

@@ -124,6 +124,11 @@ a { color: var(--blue); }
 .teach-en { font-size: 1.25rem; margin: 6px 0; }
 .teach-meta { color: var(--dim); margin: 6px 0; }
 .teach-ex { margin-top: 14px; text-align: left; border-top: 1px solid var(--line); padding-top: 12px; }
+.teach-nav { margin-top: 14px; gap: 10px; }
+.teach-nav .grow { flex: 1; }
+.listen-sheet { text-align: center; }
+.listen-sheet .mic.big { margin: 6px auto 10px; display: block; }
+.listen-heard { min-height: 1.6em; font-size: 1.2rem; margin: 6px 0 14px; }
 .teach-noaudio { color: var(--dim); font-size: .8rem; margin-top: 10px; }
 .sent { display: flex; gap: 10px; align-items: center; }
 .sent .it { font-weight: 600; } .sent .en { color: var(--dim); font-size: .9rem; }

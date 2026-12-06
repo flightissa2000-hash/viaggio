@@ -224,25 +224,79 @@
   const SP = (window.SP = {
     rec: null,
     available() { return !!SR && VG.S.set.voice !== false; },
-    listen(fn) {
+    // Listens for one answer. A sheet shows what's being heard, with Done and Cancel, and every way out is
+    // on a timer: iOS often never sends the final result or the "end" event, and waiting on those froze the app.
+    // fn gets {type:"result", alts} | {type:"error", code} | {type:"cancel"}.
+    listen(fn, opts) {
+      opts = opts || {};
       SP.cancel();
-      let done = false;
+      UI.stopAudio();
+      let done = false, started = false, heard = [], lastHeard = 0;
+      const timers = [];
+      const later = (ms, f) => timers.push(setTimeout(f, ms));
+      const heardEl = h("div", { class: "listen-heard", lang: "it" }, "");
+      const stateEl = h("div", { class: "dim" }, "Starting the microphone…");
+      const closeSheet = UI.modal((box) => {
+        box.classList.add("listen-sheet");
+        box.append(h("div", { class: "mic big on", "aria-hidden": "true" }, "🎤"), stateEl, heardEl,
+          h("div", { class: "row" },
+            h("button", { class: "btn ghost grow", onclick: () => end({ type: "cancel" }) }, "Cancel"),
+            h("button", { class: "btn grow", onclick: () => (heard.length ? end({ type: "result", alts: heard }) : end({ type: "error", code: "no-speech" })) }, "Done")));
+      }, { sticky: true });
+      // our own player and the microphone fight over the audio session on iOS: pause ours while listening
+      try { if (ctx && ctx.state === "running") ctx.suspend(); } catch (e) { }
+      function end(ev) {
+        if (done) return;
+        done = true;
+        timers.forEach(clearTimeout);
+        const r = SP.rec;
+        SP.rec = null;
+        if (r) { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = null; try { r.abort(); } catch (e) { } }
+        closeSheet();
+        try { if (ctx && ctx.state === "suspended") ctx.resume(); } catch (e) { }
+        SP.active = null;
+        if (ev.type === "error" && ev.code === "start-timeout") SP.stuck = (SP.stuck || 0) + 1;
+        if (ev.type === "result") SP.stuck = 0;
+        fn(ev);
+      }
+      SP.active = end;
       try {
         const r = (SP.rec = new SR());
-        r.lang = "it-IT"; r.interimResults = false; r.maxAlternatives = 5; r.continuous = false;
+        r.lang = "it-IT"; r.interimResults = true; r.maxAlternatives = 5; r.continuous = false;
+        const onStart = () => { if (started) return; started = true; stateEl.textContent = opts.prompt || "Listening… say it in Italian"; };
+        r.onstart = onStart; r.onaudiostart = onStart;
         r.onresult = (e) => {
-          if (done) return; done = true;
+          onStart();
           const alts = [];
-          for (const res of e.results) for (const a of res) alts.push(a.transcript);
-          fn({ type: "result", alts });
+          let final = false;
+          for (let i = 0; i < e.results.length; i++) { const res = e.results[i]; if (res.isFinal) final = true; }
+          // collect alternatives of the whole phrase: join the best of earlier parts with each alternative of the last
+          const parts = Array.from(e.results);
+          const head = parts.slice(0, -1).map((p) => p[0].transcript).join(" ");
+          const last = parts[parts.length - 1];
+          if (last) for (let k = 0; k < last.length; k++) alts.push((head + " " + last[k].transcript).trim());
+          if (!alts.length) return;
+          heard = alts; lastHeard = Date.now();
+          heardEl.textContent = alts[0];
+          if (final) end({ type: "result", alts });
+          else later(1400, () => { if (Date.now() - lastHeard >= 1300) end({ type: "result", alts: heard }); }); // a pause ends it
         };
-        r.onerror = (e) => { if (done) return; done = true; fn({ type: "error", code: e.error }); };
-        r.onend = () => { if (!done) { done = true; fn({ type: "error", code: "no-speech" }); } };
+        r.onerror = (e) => end({ type: "error", code: e.error || "error" });
+        r.onend = () => end(heard.length ? { type: "result", alts: heard } : { type: "error", code: "no-speech" });
         r.start();
-      } catch (e) { fn({ type: "error", code: "unavailable" }); }
+        later(4000, () => { if (!started && !heard.length) end({ type: "error", code: "start-timeout" }); });
+        later(12000, () => end(heard.length ? { type: "result", alts: heard } : { type: "error", code: "no-speech" }));
+      } catch (e) { end({ type: "error", code: "unavailable" }); }
     },
-    stop() { try { SP.rec && SP.rec.stop(); } catch (e) { } },
-    cancel() { try { if (SP.rec) { SP.rec.onresult = SP.rec.onerror = SP.rec.onend = null; SP.rec.abort(); } } catch (e) { } SP.rec = null; },
+    stop() { if (SP.active) SP.active({ type: "cancel" }); },
+    cancel() { if (SP.active) SP.active({ type: "cancel" }); else if (SP.rec) { try { SP.rec.abort(); } catch (e) { } SP.rec = null; } },
+    // a short message for anything but a result or a cancel
+    errorText(ev) {
+      if (ev.code === "not-allowed" || ev.code === "service-not-allowed") return "Microphone or speech recognition isn't allowed. On iPhone: Settings › Safari › Microphone, and Settings › Privacy › Speech Recognition. You can always type.";
+      if (ev.code === "start-timeout") return SP.stuck >= 2 ? "Voice input isn't responding on this device. You can turn the mic off in Me › Settings and type instead." : "The microphone didn't start. Try again, or type.";
+      if (ev.code === "network") return "Speech recognition needs a connection.";
+      return "Didn't catch that. Try again, or type.";
+    },
     // the transcript contains the target, articles and accents aside (recognisers write numbers as digits)
     matches(alts, target) {
       const nums = { 1: "uno", 2: "due", 3: "tre", 4: "quattro", 5: "cinque", 6: "sei", 7: "sette", 8: "otto", 9: "nove", 10: "dieci", 11: "undici", 12: "dodici", 15: "quindici", 20: "venti", 30: "trenta", 100: "cento" };
